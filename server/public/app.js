@@ -751,7 +751,7 @@ function addQueueItem(id, card, format) {
   item.dataset.id = id;
   const fmtLabel = format === 'mp3' ? ' (MP3)' : '';
   item.innerHTML = `
-    <img class="q-thumb" src="${proxy(card.thumbnail)}" onerror="this.style.visibility='hidden'">
+    <img class="q-thumb" src="${proxy(card.thumbnail)}" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
     <div class="q-main">
       <div class="q-top">
         <span class="q-title">${esc(card.title)}${fmtLabel}</span>
