@@ -1004,6 +1004,7 @@ const {
   parseVerdictResults,
   cardToVerifyItem,
   normalizeRefImages,
+  fetchThumbBatch,
 } = require('./verify-utils');
 
 const VERIFY_MAX_CARDS = 24;   // per request
@@ -1128,20 +1129,13 @@ async function runVerify(client, model, productImgs, items, socketId, deep, deep
   // deepOnly (manual re-check) skips the thumbnail stage entirely
   if (deepOnly) items.forEach((it) => verdicts.set(it.id, 'unsure'));
 
-  // stage 1 — thumbnails, in sequential batches
+  // stage 1 — thumbnails: batches go to Claude one after another, but the up to
+  // VERIFY_BATCH downloads inside a batch run together (fetchThumbBatch)
   for (const batch of deepOnly ? [] : verifyChunk(items, VERIFY_BATCH)) {
-    const withImages = [];
-    for (const item of batch) {
-      if (!isAllowedThumbUrl(item.thumbnail, PROXY_ALLOW)) {
-        report(item, { verdict: 'unsure', reason: 'لا توجد صورة مصغرة صالحة.' }, 'thumb');
-        continue;
-      }
-      try {
-        withImages.push({ item, img: await fetchThumbBase64(item.thumbnail) });
-      } catch {
-        report(item, { verdict: 'unsure', reason: 'تعذّر جلب الصورة المصغرة.' }, 'thumb');
-      }
-    }
+    const { images: withImages, skipped, failed } = await fetchThumbBatch(
+      batch, fetchThumbBase64, (u) => isAllowedThumbUrl(u, PROXY_ALLOW));
+    for (const item of skipped) report(item, { verdict: 'unsure', reason: 'لا توجد صورة مصغرة صالحة.' }, 'thumb');
+    for (const item of failed) report(item, { verdict: 'unsure', reason: 'تعذّر جلب الصورة المصغرة.' }, 'thumb');
     if (!withImages.length) continue;
     const content = [...productImgs, { type: 'text', text: verifyPromptIntro(productImgs.length) }];
     withImages.forEach(({ item }, i) => {

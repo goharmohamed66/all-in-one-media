@@ -132,6 +132,27 @@ function normalizeRefImages(body) {
   return out;
 }
 
+// Fetch one batch of thumbnails all at once instead of one after another
+// (Gohar 2026-12-17: a 40-video verify waited on 40 downloads in a row).
+// Keeps the batch's order. `fetchOne(url)` resolves to an image block or throws;
+// `isAllowed(url)` is the media allowlist. Every item lands in exactly one list:
+//   images  [{ item, img }]  ready for the Claude call, in batch order
+//   skipped [item]           thumbnail URL not allowed (or missing)
+//   failed  [item]           the download threw
+async function fetchThumbBatch(batch, fetchOne, isAllowed) {
+  const results = await Promise.allSettled(
+    batch.map((item) => (isAllowed(item.thumbnail) ? fetchOne(item.thumbnail) : Promise.resolve(null))),
+  );
+  const out = { images: [], skipped: [], failed: [] };
+  results.forEach((r, i) => {
+    const item = batch[i];
+    if (!isAllowed(item.thumbnail)) out.skipped.push(item);
+    else if (r.status === 'fulfilled') out.images.push({ item, img: r.value });
+    else out.failed.push(item);
+  });
+  return out;
+}
+
 module.exports = {
   VERDICTS,
   VERIFY_SCHEMA,
@@ -143,4 +164,5 @@ module.exports = {
   parseVerdictResults,
   cardToVerifyItem,
   normalizeRefImages,
+  fetchThumbBatch,
 };

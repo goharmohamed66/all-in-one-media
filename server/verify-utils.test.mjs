@@ -175,3 +175,43 @@ describe('VERIFY_SCHEMA', () => {
       .toEqual(['match', 'unsure', 'no_match']);
   });
 });
+
+describe('fetchThumbBatch', () => {
+  const { fetchThumbBatch } = verifyUtils;
+  const allow = (u) => typeof u === 'string' && u.startsWith('https://ok/');
+  const items = [
+    { id: 'a', thumbnail: 'https://ok/a' },
+    { id: 'b', thumbnail: 'https://evil/b' },
+    { id: 'c', thumbnail: 'https://ok/c' },
+    { id: 'd', thumbnail: '' },
+    { id: 'e', thumbnail: 'https://ok/e' },
+  ];
+
+  it('starts every allowed download before any of them finishes', async () => {
+    let started = 0;
+    const seenAtStart = [];
+    const fetchOne = (u) => { started++; return new Promise((r) => setTimeout(() => { seenAtStart.push(started); r({ u }); }, 10)); };
+    await fetchThumbBatch(items, fetchOne, allow);
+    expect(started).toBe(3);
+    expect(seenAtStart).toEqual([3, 3, 3]);
+  });
+
+  it('keeps batch order and sorts each item into exactly one list', async () => {
+    const fetchOne = async (u) => { if (u.endsWith('/c')) throw new Error('HTTP 403'); return { u }; };
+    const r = await fetchThumbBatch(items, fetchOne, allow);
+    expect(r.images.map((x) => x.item.id)).toEqual(['a', 'e']);
+    expect(r.images[0].img).toEqual({ u: 'https://ok/a' });
+    expect(r.skipped.map((x) => x.id)).toEqual(['b', 'd']);
+    expect(r.failed.map((x) => x.id)).toEqual(['c']);
+  });
+
+  it('never calls the downloader for a URL outside the allowlist', async () => {
+    const asked = [];
+    await fetchThumbBatch(items, async (u) => { asked.push(u); return {}; }, allow);
+    expect(asked).toEqual(['https://ok/a', 'https://ok/c', 'https://ok/e']);
+  });
+
+  it('an empty batch gives three empty lists', async () => {
+    expect(await fetchThumbBatch([], async () => ({}), allow)).toEqual({ images: [], skipped: [], failed: [] });
+  });
+});
